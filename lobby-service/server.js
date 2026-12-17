@@ -21,15 +21,15 @@ loadDotEnv(path.join(__dirname, '.env'));
 
 const PORT = Number(process.env.PORT || 8080);
 const API_URL = (process.env.EDGEGAP_API_URL || 'https://api.edgegap.com').replace(/\/$/, '');
-const RELAY_TOKEN = (process.env.EDGEGAP_RELAY_TOKEN || '').trim();
+const RELAY_TOKEN = (process.env.EDGEGAP_RELAY_TOKEN || process.env.EDGEGAP_API_TOKEN || '').trim();
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const LOBBY_TTL_MINUTES = Number(process.env.LOBBY_TTL_MINUTES || 120);
 const MAX_PLAYERS_LIMIT = Number(process.env.MAX_PLAYERS_LIMIT || 16);
 const READY_TIMEOUT_MS = 30000;
 
 if (!RELAY_TOKEN) {
-  console.error('EDGEGAP_RELAY_TOKEN is not set (environment or lobby-service/.env). ' +
-    'Relay sessions need a relay profile token from the Edgegap dashboard; a regular API token gets 401/403.');
+  console.error('EDGEGAP_API_TOKEN (or EDGEGAP_RELAY_TOKEN) is not set (environment or lobby-service/.env). ' +
+    'Relay sessions are created with your Edgegap API token.');
   process.exit(1);
 }
 
