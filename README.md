@@ -1,5 +1,7 @@
 # Unity Smart Relays sample (LightNet + Edgegap Relays)
 
+![Smart Relays for LightNet on Edgegap](docs/images/card.jpg)
+
 A small Unity game where one player hosts and the others join with a lobby code. All traffic goes
 through an [Edgegap relay](https://docs.edgegap.com/learn/distributed-relay), so nobody needs port
 forwarding, and strict NAT or firewalls don't block anyone. It is built on
@@ -29,7 +31,7 @@ What's in it:
              │ 1. POST /lobbies                      │ 3. POST /lobbies/CODE/join
              ▼                                       ▼
           ┌───────────────── lobby-service ─────────────────┐
-          │ holds EDGEGAP_RELAY_TOKEN                        │
+          │ holds EDGEGAP_API_TOKEN                          │
           │ 2. POST /v1/relays/sessions (host IP)           │
           │ 4. POST /v1/relays/sessions:authorize-user (IP) │
           └──────────────────────────────────────────────────┘
@@ -66,17 +68,43 @@ A peer that sends nothing for 5 s is considered disconnected. Keepalives go out 
 Requirements: Unity **6000.0.54f1** (the version this was built and tested with), Node.js 18+, and an
 Edgegap account.
 
-### 1. Get a relay token
+### 1. Set your Edgegap API token
 
-In the [Edgegap dashboard](https://app.edgegap.com), open **Relays** and create a relay profile, then
-copy its token. Relay endpoints need this token. A regular API token gets `401`/`403` on
-`/v1/relays/*`.
+Set `EDGEGAP_API_TOKEN` to your API token (the value starts with `token `). The lobby service uses it
+to create relay sessions through the Edgegap API, so no dashboard step is needed. A relay profile
+token works too: put it in `EDGEGAP_RELAY_TOKEN`, which takes priority.
+
+```bash
+export EDGEGAP_API_TOKEN="token xxxxxxxx"      # PowerShell: $env:EDGEGAP_API_TOKEN = "token xxxxxxxx"
+```
+
+The same three calls the lobby service makes, by hand:
+
+```bash
+# Your public IP (the session only accepts the IPs of its players)
+MYIP=$(curl -s https://api.edgegap.com/v1/ip -H "Authorization: $EDGEGAP_API_TOKEN" | python -c "import sys,json;print(json.load(sys.stdin)['public_ip'])")
+
+# Create a relay session, then poll until it is ready: the response has the relay IP,
+# the server and client ports, and the session_id
+curl -s -X POST https://api.edgegap.com/v1/relays/sessions \
+  -H "Authorization: $EDGEGAP_API_TOKEN" -H "Content-Type: application/json" \
+  -d "{\"users\":[{\"ip\":\"$MYIP\"}]}"
+curl -s https://api.edgegap.com/v1/relays/sessions/<session_id> -H "Authorization: $EDGEGAP_API_TOKEN"
+
+# Authorize another player on the session
+curl -s -X POST https://api.edgegap.com/v1/relays/sessions:authorize-user \
+  -H "Authorization: $EDGEGAP_API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"session_id":"<session_id>","user_ip":"<player public ip>"}'
+
+# Delete the session when the match ends
+curl -s -X DELETE https://api.edgegap.com/v1/relays/sessions/<session_id> -H "Authorization: $EDGEGAP_API_TOKEN"
+```
 
 ### 2. Start the lobby service
 
 ```bash
 cd lobby-service
-cp .env.example .env        # then put your token in .env: EDGEGAP_RELAY_TOKEN=...
+cp .env.example .env        # optional: put your token in .env (EDGEGAP_API_TOKEN=...) instead of the environment
 npm start                   # listens on http://localhost:8080
 ```
 
@@ -169,7 +197,7 @@ also needs player authentication, rate limits and persistent storage.
 
 ```bash
 docker build -t relay-lobby lobby-service
-docker run -p 8080:8080 -e EDGEGAP_RELAY_TOKEN=... relay-lobby
+docker run -p 8080:8080 -e EDGEGAP_API_TOKEN="$EDGEGAP_API_TOKEN" relay-lobby
 ```
 
 | Endpoint | |
@@ -196,7 +224,7 @@ location selection and no NAT traversal, so still run the real test through the 
 
 | Symptom | Cause / fix |
 |---|---|
-| Lobby service: `401`/`403` from `/v1/relays/sessions` | The token is not a relay profile token. Create one under **Relays** in the dashboard. |
+| Lobby service: `401`/`403` from `/v1/relays/sessions` | The token is missing, mistyped, or lacks relay access. Check `EDGEGAP_API_TOKEN` (it starts with `token `), or use a relay profile token in `EDGEGAP_RELAY_TOKEN`. |
 | `Relay state: Invalid` in the game log | The session or user token is wrong, or this player's public IP is not authorized on the session. Each player must use its own `user_token`. The host uses the **server** port and clients use the **client** port. |
 | `No answer from the relay ... after 15 s` | The session was deleted, the port is wrong, or outbound UDP is blocked. |
 | `The host did not answer within 15 s` | The client is valid on the relay, but the host is not connected (it left or never started), or the host is full. |
